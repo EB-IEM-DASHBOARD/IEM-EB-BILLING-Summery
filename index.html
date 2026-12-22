@@ -15,3 +15,73 @@ card(selected==='all'?'6-Month Progression (Jul → Aug → Sep → Oct → Nov 
 card('Month-Wise Bill Generated vs Not Generated Matrix',label+'-wise count across '+period,[label,...shown.flatMap(m=>[m+' Total',m+' Gen',m+' Not Gen'])],groups.map(([k,a])=>[k,...indexes.map(i=>a[i]).flatMap(x=>{let v=metrics(x);return [fmt(v.all),fmt(v.gen),fmt(v.not)]})]),['',...shown.flatMap(()=>['','green','red'])],'Generated = Total Sites − Bill Not Generated; includes Owner Invoice Pending. All months use actual uploaded remarks.');
 for(const [key,title,color] of [['not','Bill Not Generated','red'],['owner','Owner Invoice Pending','purple']])card('Month-Wise '+title,label+'-wise count and % of Total Sites across '+period,[label,...shown,...(selected==='all'?['6M Total']:[])],groups.map(([k,a])=>[k,...indexes.map(i=>a[i]).map(x=>{let v=metrics(x);return [fmt(v[key]),pct(v[key],v.all)]}),...(selected==='all'?[fmt(a.reduce((s,x)=>s+metrics(x)[key],0))]:[])]),['',...shown.map(()=>color),...(selected==='all'?[color]:[])]);}
 $('month').onchange=render;$('mode').onchange=render;$('cmp').onchange=render;filters();render();</script></body></html>
+<script>
+function lerpColor(c1, c2, f) {
+  const r = Math.round(c1.r + (c2.r - c1.r) * f);
+  const g = Math.round(c1.g + (c2.g - c1.g) * f);
+  const b = Math.round(c1.b + (c2.b - c1.b) * f);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+function getScaleColor(pct, type) {
+  const t = Math.max(0, Math.min(1, pct));
+  const red    = { r: 248, g: 105, b: 107 }; // #F8696B
+  const yellow = { r: 255, g: 235, b: 132 }; // #FFEB84
+  const orange = { r: 255, g: 185, b: 116 }; // #FFB974
+  const white  = { r: 248, g: 250, b: 252 }; // #F8FAFC
+  const green  = { r: 99,  g: 190, b: 123 }; // #63BE7B
+
+  if (type === 'pending') {
+    // Kam % = Green, Medium = Yellow, Zyada % = Red
+    return t < 0.5 ? lerpColor(green, yellow, t * 2) : lerpColor(yellow, red, (t - 0.5) * 2);
+  }
+  if (type === 'approve') {
+    // Kam % = Red, Medium = White, Zyada % = Green
+    return t < 0.5 ? lerpColor(red, white, t * 2) : lerpColor(white, green, (t - 0.5) * 2);
+  }
+  // final: Kam % = Red, Medium = Orange/Yellow, Zyada % = Green
+  return t < 0.5 ? lerpColor(red, orange, t * 2) : lerpColor(orange, green, (t - 0.5) * 2);
+}
+
+function applyFinalPctColors() {
+  document.querySelectorAll('table').forEach(table => {
+    const headers = [...table.querySelectorAll('thead th, tr:first-child th')]
+      .map(th => (th.textContent || '').trim().toLowerCase());
+
+    const tbody = table.querySelector('tbody');
+    if (!tbody) return;
+    const rows = [...tbody.querySelectorAll('tr')].filter(r => !r.classList.contains('total'));
+    if (!rows.length) return;
+
+    headers.forEach((hName, c) => {
+      let type = null;
+      if (hName.includes('pending') || hName.includes('not gen') || hName.includes('age')) type = 'pending';
+      else if (hName.includes('approv') || hName.includes('aprrov')) type = 'approve';
+      else if (hName.includes('final')) type = 'final';
+      else return;
+
+      const items = [];
+      rows.forEach(row => {
+        const td = row.cells[c];
+        if (!td) return;
+        const m = (td.textContent || '').trim().match(/(\d+(?:\.\d+)?)\s*%/);
+        if (m) items.push({ td, val: parseFloat(m[1]) });
+      });
+
+      if (!items.length) return;
+      const min = Math.min(...items.map(i => i.val));
+      const max = Math.max(...items.map(i => i.val));
+
+      items.forEach(({ td, val }) => {
+        const ratio = max === min ? 0.5 : (val - min) / (max - min);
+        td.style.setProperty('background', getScaleColor(ratio, type), 'important');
+        td.style.setProperty('color', '#111111', 'important');
+        td.style.setProperty('font-weight', '700', 'important');
+      });
+    });
+  });
+}
+
+document.addEventListener('DOMContentLoaded', applyFinalPctColors);
+new MutationObserver(applyFinalPctColors).observe(document.body, { childList: true, subtree: true });
+</script>
